@@ -102,12 +102,26 @@ svg { flex: none; }
 .show-head { display: flex; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 18px; }
 .show-head h2 { font-family: var(--display); font-weight: 800; font-size: 28px; line-height: 1.15; margin: 0; }
 .show-head .meta { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
-.seasons { display: flex; gap: 22px; flex-wrap: wrap; margin-left: auto; }
-.seasons button {
-  appearance: none; border: 0; background: none; padding: 8px 0 6px; min-height: 40px; cursor: pointer;
-  color: var(--faint); font-weight: 650; font-size: 16px; border-bottom: 2px solid transparent;
+.show-head .btn, .season-head .btn { margin-left: auto; }
+/* one card per season; the row scrolls sideways when it doesn't fit */
+.seasons {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(148px, 1fr); gap: 12px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 2px; margin: 0 -2px 26px;
 }
-.seasons button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+.seasons::-webkit-scrollbar { display: none; }
+.season {
+  appearance: none; border: 0; text-align: left; cursor: pointer; padding: 14px 16px; border-radius: 14px; min-width: 0;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; line-height: 1.35;
+}
+.season[aria-pressed="true"] { background: var(--panel-2); box-shadow: 0 0 0 2px var(--accent); }
+.season b { display: block; font: 700 18px/1.2 var(--display); }
+.season .track { display: block; height: 4px; border-radius: 2px; margin: 10px 0 8px; background: var(--line); overflow: hidden; }
+.season .track i { display: block; height: 100%; background: var(--accent); }
+.season .n { display: block; font-size: 14px; font-weight: 600; }
+.season .n.all { color: var(--accent); }
+.season .b { display: block; font-size: 13px; color: var(--muted); }
+.season-head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.season-head h3 { font: 700 20px/1.2 var(--display); margin: 0; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 26px 18px; }
 .card { position: relative; appearance: none; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; min-width: 0; }
@@ -128,6 +142,9 @@ svg { flex: none; }
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .thumb .done svg { width: 14px; height: 14px; }
+.card.removed .thumb img { filter: grayscale(1); opacity: .35; }
+.card.removed .thumb { background: none; }
+.card.removed .t { color: var(--muted); }
 .cap { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; min-width: 0; }
 .cap .no {
   font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; min-width: 1.1em;
@@ -347,6 +364,10 @@ dialog.sheet::backdrop { background: rgba(10, 6, 14, .66); -webkit-backdrop-filt
 .sheet-in { padding: 24px; display: flex; flex-direction: column; gap: 14px; max-height: inherit; }
 .sheet h2 { font: 800 26px/1.15 var(--display); margin: 0; }
 .sheet p { margin: 0; color: var(--muted); }
+.sheet .acts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.sheet .acts .btn { justify-content: space-between; border-radius: 14px; min-height: 52px; padding: 8px 18px; white-space: normal; text-align: left; }
+.sheet .acts .btn span { color: var(--muted); font-weight: 500; font-size: 14px; white-space: nowrap; }
+.sheet .acts .btn.del { color: var(--danger); }
 .sheet .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
 .imp-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .imp-list li { background: var(--panel-2); border-radius: 16px; padding: 13px 16px; min-width: 0; }
@@ -377,7 +398,6 @@ dialog.sheet::backdrop { background: rgba(10, 6, 14, .66); -webkit-backdrop-filt
   .lib { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .round { width: 46px; height: 46px; } .round.big { width: 68px; height: 68px; }
-  .seasons { margin-left: 0; }
   .lib-actions .btn { padding: 0 16px; }
   #pop-settings { width: auto; left: 16px; }
 }
@@ -545,6 +565,15 @@ dialog.sheet::backdrop { background: rgba(10, 6, 14, .66); -webkit-backdrop-filt
       <button class="btn" id="btn-imp-cancel">停止导入</button>
       <button class="btn primary" id="btn-imp-done" hidden>完成</button>
     </div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="dlg-manage">
+  <div class="sheet-in">
+    <h2 id="mg-title"></h2>
+    <p id="mg-text"></p>
+    <div class="acts" id="mg-acts"></div>
+    <div class="row"><button class="btn" id="btn-mg-close">关闭</button></div>
   </div>
 </dialog>
 
@@ -869,19 +898,21 @@ async function loadLibrary() {
 const byOrder = (a, b) => a.season - b.season || a.episode - b.episode || a.title.localeCompare(b.title, 'zh', { numeric: true });
 function episodesOf(show) { return [...lib.values()].filter(e => e.show === show).sort(byOrder); }
 function progressOf(ep) { return ep.duration ? clamp(ep.position / ep.duration, 0, 1) : 0; }
-const isFinished = ep => ep.duration > 0 && ep.position / ep.duration >= .95;
+const isFinished = ep => !!ep.watched || (ep.duration > 0 && ep.position / ep.duration >= .95);
+// A removed episode keeps its record (progress, thumbnail, subtitles) but has no video file.
+const sizeOf = eps => eps.reduce((n, e) => n + (e.removed ? 0 : e.size || 0), 0);
+function followingOf(ep) { const list = episodesOf(ep.show); return list.slice(list.indexOf(ep) + 1); }
+// Removed episodes are skipped only if already watched, so nothing unseen is jumped over.
 function nextEpisode(ep) {
-  const list = episodesOf(ep.show);
-  return list[list.indexOf(ep) + 1] || null;
+  const n = followingOf(ep).find(e => !e.removed || !isFinished(e));
+  return n && !n.removed ? n : null;
 }
 function continueTarget() {
-  const played = [...lib.values()].filter(e => e.lastPlayedAt).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
-  for (const ep of played.slice(0, 1)) {
-    if (!isFinished(ep)) return { ep, resume: true };
-    const n = nextEpisode(ep);
-    if (n && !isFinished(n)) return { ep: n, resume: n.position > 5 };
-  }
-  return null;
+  const ep = [...lib.values()].filter(e => e.lastPlayedAt && (!e.removed || isFinished(e))).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)[0];
+  if (!ep) return null;
+  if (!isFinished(ep)) return { ep, resume: true };
+  const n = followingOf(ep).find(e => !isFinished(e));
+  return n && !n.removed ? { ep: n, resume: n.position > 5 } : null;
 }
 
 const IC = {
@@ -899,10 +930,21 @@ function thumbHTML(ep, big) {
     ${p > 0 && !isFinished(ep) ? `<span class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></span>` : ''}</span>`;
 }
 function statusText(ep) {
+  if (ep.removed) return isFinished(ep) ? '看完了' : (ep.position > 5 ? `看到 ${fmt(ep.position)}` : '没看');
   if (isFinished(ep)) return '看完了';
   if (ep.position > 5 && ep.duration) return `还剩 ${Math.max(1, Math.round((ep.duration - ep.position) / 60))} 分钟`;
   if (ep.duration) return `${Math.round(ep.duration / 60)} 分钟`;
   return '未看';
+}
+
+function seasonCard(show, n, eps, on) {
+  const done = eps.filter(isFinished).length, size = sizeOf(eps), all = done === eps.length;
+  return `<button class="season" data-show="${esc(show)}" data-season="${n}" aria-pressed="${on}">
+    <b>第 ${n} 季</b>
+    <span class="track"><i style="width:${(done / eps.length * 100).toFixed(1)}%"></i></span>
+    <span class="n${all ? ' all' : ''}">${all ? '看完了' : `看完 ${done} / ${eps.length}`}</span>
+    <span class="b">${size ? fmtBytes(size) : '视频已删除'}</span>
+  </button>`;
 }
 
 async function renderLibrary() {
@@ -934,6 +976,7 @@ async function renderLibrary() {
       </div>`;
   }
 
+  const scrolled = new Map($$('.seasons').map(el => [el.dataset.strip, el.scrollLeft]));
   $('#shows').innerHTML = shows.map(show => {
     const eps = episodesOf(show);
     const seasons = [...new Set(eps.map(e => e.season))];
@@ -941,38 +984,48 @@ async function renderLibrary() {
       const recent = eps.filter(e => e.lastPlayedAt).sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)[0];
       ui.season[show] = recent ? recent.season : seasons[0];
     }
-    const s = ui.season[show];
-    const shown = seasons.length > 1 ? eps.filter(e => e.season === s) : eps;
-    const done = eps.filter(isFinished).length;
+    const s = ui.season[show], multi = seasons.length > 1;
+    const shown = multi ? eps.filter(e => e.season === s) : eps;
+    const size = sizeOf(eps);
+    const manage = `<button class="btn small" data-manage="${esc(show)}">${multi ? '管理这一季' : '管理'}</button>`;
     return `<section class="show">
       <div class="show-head">
         <div><h2>${esc(show)}</h2>
-        <span class="meta">${eps.length} 集，看完 ${done} 集</span></div>
-        ${seasons.length > 1 ? `<div class="seasons">${seasons.map(x => `<button data-show="${esc(show)}" data-season="${x}" aria-pressed="${x === s}">第 ${x} 季</button>`).join('')}</div>` : ''}
+        <span class="meta">${multi ? `${seasons.length} 季，` : ''}${eps.length} 集，看完 ${eps.filter(isFinished).length} 集${size ? `，${fmtBytes(size)}` : ''}</span></div>
+        ${multi ? '' : manage}
       </div>
+      ${multi ? `<div class="seasons" data-strip="${esc(show)}">${seasons.map(x => seasonCard(show, x, eps.filter(e => e.season === x), x === s)).join('')}</div>
+      <div class="season-head"><h3>第 ${s} 季</h3>${manage}</div>` : ''}
       <div class="grid">${shown.map(ep => `
-        <button class="card${ep.position > 5 && !isFinished(ep) ? ' watching' : ''}" data-ep="${esc(ep.id)}" aria-label="${esc(ep.tag ? `第 ${ep.episode} 集` : ep.title)}">
+        <button class="card${ep.removed ? ' removed' : ''}${!ep.removed && ep.position > 5 && !isFinished(ep) ? ' watching' : ''}" data-ep="${esc(ep.id)}" aria-label="${esc((ep.tag ? `第 ${ep.episode} 集` : ep.title) + (ep.removed ? '，视频已删除' : ''))}">
           ${thumbHTML(ep)}
           <span class="cap">${ep.tag ? `<span class="no">${ep.episode}</span>` : ''}<span class="txt">
             <span class="t">${esc(ep.tag ? statusText(ep) : ep.title)}</span>
-            <span class="s">${ep.tag ? (ep.hasSubs ? '' : '没有字幕') : statusText(ep) + (ep.hasSubs ? '' : '，没有字幕')}</span>
+            <span class="s">${[ep.tag ? '' : statusText(ep), ep.removed ? '视频已删除' : (ep.hasSubs ? '' : '没有字幕')].filter(Boolean).join('，')}</span>
           </span></span>
           ${ui.editing ? '<span class="del" aria-label="删除">×</span>' : ''}
         </button>`).join('')}</div>
     </section>`;
   }).join('');
+  for (const el of $$('.seasons')) {
+    const on = $('[aria-pressed="true"]', el);
+    if (scrolled.has(el.dataset.strip)) el.scrollLeft = scrolled.get(el.dataset.strip);
+    const a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth;
+    if (a < el.scrollLeft || b > el.scrollLeft + el.clientWidth) el.scrollLeft = a - (el.clientWidth - on.offsetWidth) / 2;
+  }
   $('#view-library').classList.toggle('editing', ui.editing);
   renderStorage();
 }
 
 async function renderStorage() {
   const el = $('#storage-line');
-  if (!navigator.storage || !navigator.storage.estimate) { el.textContent = `${lib.size} 集`; return; }
+  const n = [...lib.values()].filter(e => !e.removed).length;
+  if (!navigator.storage || !navigator.storage.estimate) { el.textContent = `${n} 集`; return; }
   try {
     const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-    el.textContent = `${lib.size} 集，占用 ${fmtBytes(usage)}${quota ? `，还能放约 ${fmtBytes(Math.max(0, quota - usage))}` : ''}`;
+    el.textContent = `${n} 集，占用 ${fmtBytes(usage)}${quota ? `，还能放约 ${fmtBytes(Math.max(0, quota - usage))}` : ''}`;
     $('#storage-meter').style.width = quota ? `${Math.min(100, Math.max(2, usage / quota * 100)).toFixed(1)}%` : '0';
-  } catch (e) { el.textContent = `${lib.size} 集`; }
+  } catch (e) { el.textContent = `${n} 集`; }
 }
 
 function setEditing(on) {
@@ -994,16 +1047,81 @@ function confirmSheet(title, text, yesLabel = '删除') {
   });
 }
 
+// Free the space but keep the record, so re-importing the episode picks up where it stopped.
+async function removeVideos(eps) {
+  for (const ep of eps) {
+    await VideoStore.removeKey(ep.fileKey);
+    ep.removed = true; ep.fileKey = '';
+    await DB.put('episodes', ep);
+  }
+}
+async function forgetEpisodes(eps) {
+  for (const ep of eps) {
+    if (ep.fileKey) await VideoStore.removeKey(ep.fileKey);
+    await DB.del('subs', ep.id).catch(() => {});
+    await DB.del('episodes', ep.id);
+    lib.delete(ep.id);
+  }
+}
+const KEEP_NOTE = '观看记录和字幕会留着，重新导入同一集就能接着看。';
+const FORGET_NOTE = '进度、缩略图和字幕都会删掉，不能恢复。';
+
 async function deleteEpisode(id) {
   const ep = lib.get(id); if (!ep) return;
-  const ok = await confirmSheet(`删除「${ep.show} ${ep.tag ? `第 ${ep.episode} 集` : ep.title}」？`, '视频、字幕和播放进度都会从 iPad 上删掉，不能恢复。原文件还在「文件」App 里的话可以再导入。');
-  if (!ok) return;
-  await VideoStore.removeKey(ep.fileKey);
-  await DB.del('subs', id).catch(() => {});
-  await DB.del('episodes', id);
-  lib.delete(id);
+  const name = `${ep.show} ${ep.tag ? epLabel(ep) : ep.title}`;
+  if (ep.removed) {
+    if (!await confirmSheet(`删除「${name}」的观看记录？`, FORGET_NOTE, '删除记录')) return;
+    await forgetEpisodes([ep]);
+  } else {
+    if (!await confirmSheet(`删除「${name}」的视频？`, `能腾出 ${fmtBytes(ep.size)}。${KEEP_NOTE}`, '删除视频')) return;
+    await removeVideos([ep]);
+  }
   toast('已删除');
   renderLibrary();
+}
+
+// ---------- manage one season ----------
+function openManage(show) {
+  const all = episodesOf(show), multi = new Set(all.map(e => e.season)).size > 1;
+  const s = ui.season[show], eps = multi ? all.filter(e => e.season === s) : all;
+  const here = eps.filter(e => !e.removed), gone = eps.filter(e => e.removed);
+  const seen = here.filter(isFinished), unseen = eps.filter(e => !isFinished(e));
+  const started = eps.filter(e => isFinished(e) || e.position > 0);
+  const name = multi ? `${show} 第 ${s} 季` : show;
+  const sub = list => `${list.length} 集，${fmtBytes(sizeOf(list))}`;
+  const ask = (list, title) => confirmSheet(title, `一共 ${list.length} 集，能腾出 ${fmtBytes(sizeOf(list))}。${KEEP_NOTE}`, '删除视频');
+  const acts = [];
+  if (seen.length && seen.length < here.length) acts.push(['删除看完的集', sub(seen), 'del', async () => {
+    if (await ask(seen, `删除「${name}」里看完的视频？`)) { await removeVideos(seen); return `已删除 ${seen.length} 集视频`; }
+  }]);
+  if (here.length) acts.push([multi ? '删除整季视频' : '删除全部视频', sub(here), 'del', async () => {
+    if (await ask(here, `删除「${name}」的全部视频？`)) { await removeVideos(here); return `已删除 ${here.length} 集视频`; }
+  }]);
+  if (unseen.length) acts.push(['全部标为看完', `${unseen.length} 集`, '', async () => {
+    for (const ep of unseen) { ep.watched = true; await DB.put('episodes', ep); }
+    return '已标为看完';
+  }]);
+  if (started.length) acts.push(['全部标为没看', `${started.length} 集`, '', async () => {
+    if (!await confirmSheet(`把「${name}」全部标为没看？`, `${started.length} 集的播放进度会清零，不能恢复。`, '清零')) return;
+    for (const ep of started) { ep.watched = false; ep.position = 0; ep.lastPlayedAt = 0; await DB.put('episodes', ep); }
+    return '已标为没看';
+  }]);
+  if (gone.length) acts.push(['删除已删视频的观看记录', `${gone.length} 集`, 'del', async () => {
+    if (await confirmSheet(`删除 ${gone.length} 集的观看记录？`, `这些是「${name}」里视频已经删掉的集。${FORGET_NOTE}`, '删除记录')) { await forgetEpisodes(gone); return '已删除记录'; }
+  }]);
+
+  const dlg = $('#dlg-manage');
+  $('#mg-title').textContent = name;
+  $('#mg-text').textContent = `${eps.length} 集，看完 ${eps.length - unseen.length} 集${here.length ? `，占用 ${fmtBytes(sizeOf(here))}` : '，视频已删除'}`;
+  $('#mg-acts').innerHTML = acts.map(([label, note, cls], i) => `<button class="btn ${cls}" data-act="${i}">${label}<span>${note}</span></button>`).join('');
+  $('#mg-acts').onclick = async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    dlg.close();
+    try { const msg = await acts[+b.dataset.act][3](); if (msg) toast(msg); }
+    catch (err) { toast('没有全部完成：' + err.message, 6000); }
+    renderLibrary();
+  };
+  dlg.showModal();
 }
 
 // ---------- import ----------
@@ -1100,7 +1218,7 @@ async function importOne(p, job) {
   const id = `${stemOf(file.name)}|${file.size}`;
   const combined = combineTracks(p.subs.map(s => ({ name: s.name, cues: s.cues })));
   const existing = lib.get(id);
-  if (existing) {
+  if (existing && !existing.removed) {
     if (combined) {
       await DB.put('subs', combined, id);
       existing.hasSubs = true; existing.subName = combined.name;
@@ -1109,6 +1227,8 @@ async function importOne(p, job) {
     } else row.set('已经在片库里了。', 'ok');
     return;
   }
+  // Same file, or another copy of an episode whose video was removed: carry its record over.
+  const old = existing || (info.tag && [...lib.values()].find(e => e.removed && e.show === info.show && e.tag === info.tag)) || null;
   try {
     if (navigator.storage && navigator.storage.estimate) {
       const { usage = 0, quota = 0 } = await navigator.storage.estimate();
@@ -1134,11 +1254,20 @@ async function importOne(p, job) {
       duration: 0, position: 0, lastPlayedAt: 0, thumb: '', offset: 0,
       hasSubs: !!combined, subName: combined ? combined.name : '',
     };
+    if (old) {
+      for (const k of ['duration', 'position', 'lastPlayedAt', 'thumb', 'watched']) ep[k] = old[k] || ep[k];
+      if (old.id === id || !combined) ep.offset = old.offset || 0;
+      if (!combined && old.hasSubs) {
+        ep.hasSubs = true; ep.subName = old.subName;
+        if (old.id !== id) await DB.put('subs', await DB.get('subs', old.id), id);
+      }
+    }
     if (combined) await DB.put('subs', combined, id);
     await DB.put('episodes', ep);
     lib.set(id, ep);
+    if (old && old.id !== id) await forgetEpisodes([old]);
     row.bar(null);
-    row.set(combined ? `已导入 · 字幕：${combined.name}` : '已导入 · 没有找到字幕', combined ? 'ok' : '');
+    row.set((old ? '已导入，观看记录还在' : '已导入') + (ep.hasSubs ? ` · 字幕：${ep.subName}` : ' · 没有找到字幕'), ep.hasSubs ? 'ok' : '');
   } catch (e) {
     row.bar(null);
     if (e.name === 'AbortError') row.set('没有导入（已停止）');
@@ -1159,6 +1288,7 @@ const off = () => (P.ep && P.ep.offset) || 0;
 
 async function openEpisode(id) {
   const ep = lib.get(id); if (!ep) return;
+  if (ep.removed) { toast('这一集的视频已删除。重新导入同一集就能接着看。', 5000); return; }
   clearNextUp();
   if (P.ep) await leavePlayer(true);
   P.ep = ep; P.loop = null; P.blindReveal = -1; P.activeIdx = -1; P.cues = [];
@@ -1247,7 +1377,7 @@ function savePosition(force = false) {
   const now = Date.now();
   if (!force && now - P.lastSave < 5000) return;
   P.lastSave = now;
-  ep.position = video.currentTime;
+  ep.position = video.currentTime; ep.watched = false;
   if (isFinite(video.duration)) ep.duration = video.duration;
   ep.lastPlayedAt = now;
   if (!ep.thumb && ep.position > 20) captureThumb();
@@ -1278,7 +1408,7 @@ function onEnded() {
   DB.put('episodes', P.ep).catch(() => {});
   const n = nextEpisode(P.ep);
   showChrome(false);
-  if (!n || !prefs.autoNext) { if (!n) toast('这一季放完了'); return; }
+  if (!n || !prefs.autoNext) { if (!n) toast(followingOf(P.ep).some(e => !isFinished(e)) ? '下一集的视频已删除，重新导入后才能接着看' : '这一季放完了'); return; }
   let left = 5;
   $('#next-title').textContent = `${n.show} · ${epLabel(n)}`;
   $('#next-count').textContent = `${left} 秒后播放下一集`;
@@ -1724,10 +1854,13 @@ on('#btn-imp-cancel', 'click', () => { if (importJob) { importJob.cancelled = tr
 on('#btn-imp-done', 'click', () => $('#dlg-import').close());
 $('#dlg-import').addEventListener('cancel', e => { if (importJob) e.preventDefault(); });
 on('#btn-edit', 'click', () => setEditing(!ui.editing));
+on('#btn-mg-close', 'click', () => $('#dlg-manage').close());
 
 on('#view-library', 'click', e => {
   const season = e.target.closest('[data-season]');
   if (season) { ui.season[season.dataset.show] = +season.dataset.season; renderLibrary(); return; }
+  const manage = e.target.closest('[data-manage]');
+  if (manage) { openManage(manage.dataset.manage); return; }
   const play = e.target.closest('[data-play]');
   if (play) { openEpisode(play.dataset.play); return; }
   const card = e.target.closest('.card');
